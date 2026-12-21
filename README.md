@@ -1,93 +1,83 @@
-# Breath on Glass
+# HK MIST
 
-A bathroom mirror powered by your webcam, with procedural fog and water effects.
+**An interactive fog mirror for the browser.** Turn on your camera, fog the glass with a mouth movement, a breath, or a tap, then draw and wipe through the mist. Built as a client-side creative coding experience.
 
-- **Open your mouth and breathe** toward the microphone to create fog near your reflection.
-- **Pinch** your thumb and index finger together and draw on the fog. Your face shows through wherever you draw.
-- **Make a fist** and swipe to wipe a wide patch clear, like using your sleeve.
+[Try the live experience](https://fog-mirror-delta.vercel.app/)
 
-It's one file: `index.html`. There's no build step, no npm and no framework.
+## Features
 
-## Run it
+- Mirrored camera feed with procedural fog, evaporation, and water droplets.
+- Fog near a tracked mouth when it opens. Microphone breath can add fog independently. **Fog glass** and **Space** work even when sensing is unavailable.
+- Mouse, touch, and hand pinch drawing; palm or fist wiping; colored markers.
+- PNG capture, responsive controls, live sensing status, and in-app help.
+- Camera and microphone are processed in the browser. The app does not upload media. MediaPipe code and models load from jsDelivr when tracking starts.
 
-Browsers only allow camera and microphone access on `https` or `localhost`. Double-clicking the file (`file://`) won't work. From this folder, run:
+## Run locally
+
+There is no package install or build step. Browsers restrict camera access on `file://` pages, so serve the folder locally:
 
 ```bash
-python3 -m http.server 8000
+python -m http.server 8000
 ```
 
-Then open <http://localhost:8000> and click the button. You need an internet connection the first time. The hand and face tracking code and models download from a CDN.
+Open [http://localhost:8000](http://localhost:8000), select **Enter the mirror**, and allow camera access. The microphone is optional. HTTPS is required outside localhost.
 
 ## Controls
 
-| Input | What it does |
-|---|---|
-| Open your mouth and breathe at the mic | Fogs the glass near your mouth while your face is tracked |
-| Hold **Space** | Fogs without breathing (good for silent demos) |
-| Hold `fog` button | On-screen fogging without keyboard or mic |
-| Mouse / Touch drag | Draw directly on the glass (`Shift + drag` or right-drag to wipe) |
-| **P** or color swatches | Cycle between fog eraser and glowing marker colors |
-| Pinch (thumb + index) | Draws on the fog (supports up to 2 hands simultaneously) |
-| Open Palm or Fist swipe | Wipes/rubs a wide area clean (like wiping glass with your flat hand) |
-| **E** or `evap` button | Toggles gradual, procedural mist fading |
-| **R** or `drip` button | Spawns a gravity water droplet running down the glass |
-| **C** or `reset` button | Restores the lightly misted starting mirror and clears marker ink |
-| **S** or shutter button | Saves a PNG photo |
-| **D** | Shows live readouts (mic, mouth, face tracking, fog trigger, hands, fps) |
-| **Esc** or `back` button | Back to the start screen (turns camera and mic off) |
-| `brush` slider | Sets the erase radius, 7 to 38 px |
+| Input | Action |
+| --- | --- |
+| Open your mouth | Add a puff near your tracked mouth |
+| Breathe near the microphone | Add fog from the breath signal |
+| Tap or hold **Fog glass**, or press **Space** | Add fog manually |
+| Drag on the glass | Erase fog or draw with the selected marker |
+| Shift-drag or right-drag | Wipe a wider area |
+| Pinch thumb and index finger | Draw with hand tracking |
+| Swipe with an open palm or fist | Wipe with hand tracking |
+| Select a swatch or press **P** | Change marker color or choose eraser |
+| **Reset** or **C** | Reset fog, ink, and droplets |
+| **Fade** or **E** | Toggle evaporation |
+| **+ Drop** or **R** | Add a droplet |
+| **Capture** or **S** | Save a PNG |
+| **Help** | Show the control guide |
+| **D** | Toggle diagnostics |
+| **Exit** or **Esc** | Stop media tracks and leave the mirror |
 
-## Privacy
+## Architecture
 
-Everything happens in your browser tab. No video frames, audio or data are sent anywhere. The only network traffic is downloading the MediaPipe code and model files.
+```text
+index.html                 Landing, stage, controls, status, help
+styles.css                 Responsive visual system and stage layout
+app.js                     Media lifecycle, sensing, interaction, canvas effects
+assets/brand/hk-mark.png   Project brand mark supplied by HK
+tests/uat.py               Browser acceptance checks with fake media devices
+```
 
-## How it works, in simple terms
+The app starts the camera on a button click. One canvas stores fog opacity and another stores colored ink. A blurred, tinted camera image is masked by the fog canvas, then composited over the sharp mirrored image. Drawing removes fog opacity or paints ink. Droplets clear narrow trails.
 
-The screen is built from three layers, redrawn every frame:
+Face Mesh and Hands load in the background after the mirror opens. Face landmarks estimate lip opening relative to mouth width; an open transition adds an immediate puff. Web Audio estimates breath against a changing noise floor. Mouth, microphone, and manual controls work independently. Tracking uses reduced camera frames and is paced separately from rendering. If tracking or the CDN fails, manual fog and pointer drawing still work.
 
-1. **The camera**, flipped left to right so it acts like a real mirror.
-2. **The fog map.** This is a hidden canvas that remembers only *how foggy each spot is*. You never see it directly. Breathing adds soft white blobs to it. Drawing and wiping *subtract* from it.
-3. **The frost.** This is the camera picture again, but blurred, brightened and tinted white. The fog map decides where it shows. Where there's fog the frost is visible. Where you've wiped it away you see the sharp camera underneath.
+All rendering and sensing run in the browser. There is no backend, account, analytics, or media upload endpoint.
 
-Erasing never paints anything. It only removes fog, so the clear spots are your real face coming through.
+## Acceptance testing
 
-### Sensing your breath
+Serve the app on port `8766`, install Playwright for Python, and run:
 
-The microphone is listened to continuously and its loudness is measured. The app keeps a running estimate of background noise (the "floor") and uses a rough frequency balance to favor airflow over low pitched sounds. Automatic fog requires both a tracked open mouth and a breath signal above the noise floor. This is a heuristic, so microphone placement and room noise can affect it. Browser noise suppression is switched off because it can remove breath sounds. Hold **Space** or the on-screen `fog` button when the microphone is unavailable or a silent demo is needed.
+```bash
+python -m http.server 8766
+# In another terminal:
+python -m pip install playwright
+python tests/uat.py
+node --check app.js
+```
 
-### Sensing your hand
+The test uses installed Chrome with fake camera and microphone devices. It checks desktop and mobile layouts, camera entry and exit, tap fog, reset, help, fade, droplets, a simulated mouth-open landmark event, and manual use when the model CDN is blocked. A human device check is also useful because camera position, lighting, permissions, and room noise vary.
 
-MediaPipe Hands reports 21 points on your hand each frame.
+## Deployment
 
-- **Pinch** is the thumb-to-fingertip distance divided by the size of your hand. That way it works the same near or far from the camera. Two thresholds (0.22 to start, 0.38 to stop) stop it flickering on and off.
-- **Fist** means all four fingertips are curled closer to the wrist than their middle joints.
-- Drawing needs your index finger straight when the pen goes down. This stops a fist, where the thumb rests on the index finger, from also counting as a pinch.
-- The line is smoothed twice, so it looks like pen strokes rather than shaky tracking.
-- Wiping lays down one soft clear stamp for every bit of distance your hand moves, not per frame. A fast hand and a slow hand therefore clear the same amount.
+This static site is served from the repository root on Vercel, with no build command or environment variables. Pushes to `main` deploy through the connected Vercel project.
 
-### Finding your mouth
+## Notes
 
-MediaPipe Face Mesh runs every 3rd processed camera frame. It locates the lips and compares their opening with mouth width, so the signal adjusts to face distance. Separate opening and closing thresholds prevent flicker. The fog centre follows the mouth smoothly. If face tracking is lost for half a second, automatic fog stops and manual fog returns toward the middle of the screen.
-
-### Fog and water effects
-
-The mirror starts with a light mist. Breath adds expanding, soft plumes; evaporation fades the fog when no breath is being applied. Droplets follow animated paths and clear narrow trails. These are procedural visual effects, not a physical simulation. Their animation uses elapsed time so it runs at a similar speed across different frame rates.
-
-## Technologies used
-
-- **HTML, CSS and plain JavaScript.** One file, with strict mode on so mistakes show up as errors.
-- **Canvas 2D.** `destination-out` erases fog, `destination-in` masks the frost, and `ctx.filter` blurs.
-- **MediaPipe Hands** (`@mediapipe/hands@0.4.1675469240`) for hand landmarks.
-- **MediaPipe Face Mesh** (`@mediapipe/face_mesh@0.4.1633559619`) for lip and face landmarks.
-- **`getUserMedia`** for the camera and microphone.
-- **Web Audio API** (`AnalyserNode`) for measuring breath loudness.
-- **`requestAnimationFrame`** for the one loop that feeds MediaPipe and draws.
-
-The MediaPipe versions are pinned on purpose. Unpinned versions pull a broken build.
-
-## Troubleshooting
-
-- **"Camera access was refused":** click the camera icon in the address bar, allow it, and press the button again.
-- **Camera works but breathing does nothing:** open your mouth toward the camera, then press **D** and check `face`, `mouth`, `mic`, and `fog`. Hold **Space** as a fallback.
-- **The screen fogs by itself:** check the `mouth` and `mic` readouts. A fan or other broadband noise may be interpreted as breath while your mouth is open.
-- **Safari:** it works, but it doesn't support `ctx.filter`, so the blur uses a cheaper fallback and looks a bit softer.
+- Face and hand tracking require the MediaPipe CDN. Their first load can take a moment.
+- Mouth opening is a visual interaction. Microphone breath detection is heuristic and can respond to other airflow or noise.
+- The app caps canvas pixel density and sends reduced frames to tracking to limit work on slower devices.
