@@ -21,7 +21,23 @@ def main():
         page.goto(BASE, wait_until='domcontentloaded')
         assert page.title() == 'HK MIST — Interactive Fog Mirror'
         assert page.get_by_role('heading', name='A mirror you can breathe on.').is_visible()
+        assert page.evaluate('''() => {
+            const pane = document.querySelector('.glass-pane').getBoundingClientRect();
+            const top = document.querySelector('.visual-top').getBoundingClientRect();
+            const bottom = document.querySelector('.visual-bottom').getBoundingClientRect();
+            const card = document.querySelector('.hero-visual').getBoundingClientRect();
+            return top.bottom + 8 < pane.top && pane.bottom + 8 < bottom.top
+                && card.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth + 1;
+        }'''), 'preview must not overlap its labels or overflow desktop'
         page.screenshot(path=str(Path(gettempdir()) / 'hk-mist-desktop.png'))
+        page.set_viewport_size({'width': 1024, 'height': 768})
+        assert page.evaluate('''() => {
+            const pane = document.querySelector('.glass-pane').getBoundingClientRect();
+            const bottom = document.querySelector('.visual-bottom').getBoundingClientRect();
+            return pane.bottom + 8 < bottom.top && document.documentElement.scrollWidth <= innerWidth + 1;
+        }'''), 'preview must remain aligned at tablet width'
+        page.screenshot(path=str(Path(gettempdir()) / 'hk-mist-tablet.png'))
+        page.set_viewport_size({'width': 1440, 'height': 900})
         page.get_by_role('button', name='Enter the mirror').click()
         page.locator('#stage').wait_for(state='visible', timeout=20000)
         assert page.locator('#cam').evaluate('(v) => v.videoWidth > 0')
@@ -84,6 +100,11 @@ def main():
         assert page.locator('#start').is_visible()
         assert page.locator('#cam').evaluate('(v) => v.srcObject === null'), 'camera must stop on exit'
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'), 'no horizontal overflow on mobile landing'
+        assert page.evaluate('''() => {
+            const pane = document.querySelector('.glass-pane').getBoundingClientRect();
+            const bottom = document.querySelector('.visual-bottom').getBoundingClientRect();
+            return pane.bottom + 8 < bottom.top;
+        }'''), 'preview must not overlap its footer on mobile'
         page.screenshot(path=str(Path(gettempdir()) / 'hk-mist-mobile.png'), full_page=True)
         assert not errors, errors
         context.close()
