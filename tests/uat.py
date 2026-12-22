@@ -49,6 +49,29 @@ def main():
         points[14] = {'x': 0.5, 'y': 0.58}
         page.evaluate('(points) => { for (let i = 0; i < 5; i++) window.onFace({multiFaceLandmarks:[points]}); }', points)
         assert int(page.locator('#stage').get_attribute('data-puffs')) >= 1, 'mouth opening must create a puff'
+        page.get_by_role('button', name='Coral marker').click()
+        hand = page.evaluate('''() => {
+            const makeHand = x => {
+                const p = Array.from({length: 21}, () => ({x, y: 0.55, z: 0}));
+                p[0] = {x, y: 0.75, z: 0};
+                p[6] = {x, y: 0.51, z: 0};
+                p[8] = {x, y: 0.42, z: 0};
+                p[4] = {x: x + 0.008, y: 0.42, z: 0};
+                return p;
+            };
+            for (const x of [0.35, 0.45, 0.55]) {
+                onHands({multiHandLandmarks: [makeHand(x)]});
+                updateHands(performance.now());
+            }
+            const expected = mapPt(cover(), {x: 0.554, y: 0.42});
+            const actual = pens[0].last;
+            const cursor = stars[0];
+            const pixel = inkC.getContext('2d').getImageData(Math.round(expected.x), Math.round(expected.y), 1, 1).data;
+            return {expected, actual, cursor, inkAlpha: pixel[3], drawing: pens[0].down};
+        }''')
+        assert hand['drawing'] and hand['inkAlpha'] > 0, f'pinch must draw at the contact point: {hand}'
+        assert abs(hand['actual']['x'] - hand['expected']['x']) < 2 and abs(hand['actual']['y'] - hand['expected']['y']) < 2, hand
+        assert abs(hand['cursor']['x'] - hand['actual']['x']) < 1 and abs(hand['cursor']['y'] - hand['actual']['y']) < 1, hand
         page.screenshot(path=str(Path(gettempdir()) / 'hk-mist-stage.png'))
         page.set_viewport_size({'width': 390, 'height': 844})
         assert page.locator('#fog-btn').is_visible()
@@ -77,7 +100,7 @@ def main():
         assert int(page.locator('#stage').get_attribute('data-puffs')) >= 1, 'manual fog must work without models'
         offline.close()
         browser.close()
-    print('UAT passed: desktop, tap fog, reset, help, fade, drip, mouth opening, exit, mobile, and CDN-offline fallback')
+    print('UAT passed: desktop, fog, controls, mouth opening, hand pinch alignment, exit, mobile, and CDN-offline fallback')
 
 
 if __name__ == '__main__':

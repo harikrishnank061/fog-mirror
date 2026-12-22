@@ -13,7 +13,7 @@ const CFG = {
   // breath detection
   thrOn: 0.0012, thrSpan: 0.008, floorDown: 0.05, floorUp: 0.0008, keyIgnoreMs: 300, warmFrames: 45,
   // drawing
-  ease1: 0.45, ease2: 0.22, tremor: 0.0006, releaseMs: 250, releaseFrames: 2, starEase: 0.55,
+  ease1: 0.45, tremor: 0.0006, releaseMs: 250, starEase: 0.55,
   pinchDown: 0.22, pinchUp: 0.38,
   // fist & palm wipe
   wipeMul: 1.6, palmWipeMul: 2.2, wipeAlpha: 0.36, maxStamps: 40, jump: 0.30,
@@ -73,8 +73,8 @@ const handsData = [
   { pts: null, t: 0, ratio: 9, pinch: false, fist: false, fistFrames: 0, palm: false, palmFrames: 0, indexExt: false, width: 0 }
 ];
 const pens = [
-  { down: false, raw: null, brush: null, last: null, mid0: null, relCount: 0, relSince: 0 },
-  { down: false, raw: null, brush: null, last: null, mid0: null, relCount: 0, relSince: 0 }
+  { down: false, last: null, sampleAt: 0 },
+  { down: false, last: null, sampleAt: 0 }
 ];
 const wipes = [
   { raw: null, last: null, active: false, r: 0 },
@@ -716,47 +716,37 @@ function updateHands(now) {
 
     /* ── pen ── */
     if (!pen.down) {
-      if (pinching && h.indexExt && !fist && !palm) {
+      if (pinching && !h.fist && !palm) {
         pen.down = true;
-        pen.raw = { x: tx, y: ty }; pen.brush = { x: tx, y: ty };
-        pen.last = { x: tx, y: ty }; pen.mid0 = { x: tx, y: ty };
-        pen.relCount = 0; pen.relSince = 0;
+        pen.last = { x: tx, y: ty };
+        pen.sampleAt = h.t;
         penDot(tx, ty);
       }
     } else {
       if (pinching) {
-        pen.relCount = 0; pen.relSince = 0;
-        pen.raw.x += (tx - pen.raw.x) * CFG.ease1;         // smooth pass one
-        pen.raw.y += (ty - pen.raw.y) * CFG.ease1;
+        if (h.t !== pen.sampleAt) {
+          pen.sampleAt = h.t;
+          const moved = Math.hypot(tx - pen.last.x, ty - pen.last.y);
+          if (moved > CFG.jump * W) {
+            // A swapped or mistracked hand should start a new stroke, not draw a streak.
+            penDot(tx, ty);
+          } else if (moved > CFG.tremor * W) {
+            penCurve(pen.last.x, pen.last.y, (pen.last.x + tx) / 2, (pen.last.y + ty) / 2, tx, ty);
+          }
+          pen.last = { x: tx, y: ty };
+        }
       } else {
-        // a hand that vanishes for one frame must not lift the pen immediately
-        pen.relCount++;
-        if (!pen.relSince) pen.relSince = now;
-        if (pen.relCount >= CFG.releaseFrames && now - pen.relSince >= CFG.releaseMs) {
-          penCurve(pen.mid0.x, pen.mid0.y, pen.last.x, pen.last.y, pen.last.x, pen.last.y);
-          pen.down = false;
-        }
-      }
-      if (pen.down) {
-        pen.brush.x += (pen.raw.x - pen.brush.x) * CFG.ease2; // smooth pass two
-        pen.brush.y += (pen.raw.y - pen.brush.y) * CFG.ease2;
-        const moved = Math.hypot(pen.brush.x - pen.last.x, pen.brush.y - pen.last.y);
-        if (moved > CFG.jump * W) {
-          pen.down = false;                                    // tracking jump: lift pen instead of streaking
-        } else if (moved > CFG.tremor * W) {
-          const m1 = { x: (pen.last.x + pen.brush.x) / 2, y: (pen.last.y + pen.brush.y) / 2 };
-          penCurve(pen.mid0.x, pen.mid0.y, pen.last.x, pen.last.y, m1.x, m1.y);
-          pen.mid0 = m1; pen.last = { x: pen.brush.x, y: pen.brush.y };
-        }
+        // Pinch release is already hysteretic; only briefly tolerate lost tracking.
+        if (fresh) pen.down = false;
+        else if (now - h.t >= CFG.releaseMs) pen.down = false;
       }
     }
 
     /* ── star on the pinch point + subtle hover aim dot ── */
-    const showStar = fresh && (pinching || pen.down);
+    const showStar = fresh && pen.down;
     if (showStar) {
-      if (!star.on) { star.x = tx; star.y = ty; }
-      star.x += (tx - star.x) * CFG.starEase;
-      star.y += (ty - star.y) * CFG.starEase;
+      star.x = pen.last.x;
+      star.y = pen.last.y;
     }
     star.on = showStar;
 

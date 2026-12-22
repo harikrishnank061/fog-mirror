@@ -54,7 +54,7 @@ tests/uat.py               Browser acceptance checks with fake media devices
 
 The app starts the camera on a button click. One canvas stores fog opacity and another stores colored ink. A blurred, tinted camera image is masked by the fog canvas, then composited over the sharp mirrored image. Drawing removes fog opacity or paints ink. Droplets clear narrow trails.
 
-Face Mesh and Hands load in the background after the mirror opens. Face landmarks estimate lip opening relative to mouth width; an open transition adds an immediate puff. Web Audio estimates breath against a changing noise floor. Mouth, microphone, and manual controls work independently. Tracking uses reduced camera frames and is paced separately from rendering. If tracking or the CDN fails, manual fog and pointer drawing still work.
+Face Mesh and Hands load in the background after the mirror opens. Face landmarks estimate lip opening relative to mouth width; an open transition adds an immediate puff. Web Audio estimates breath against a changing noise floor. Mouth, microphone, and manual controls work independently. Hand landmarks use the same mirrored cover mapping as the camera image; the pen and cursor follow the pinch midpoint at each new tracking sample. Tracking uses reduced camera frames and is paced separately from rendering. If tracking or the CDN fails, manual fog and pointer drawing still work.
 
 All rendering and sensing run in the browser. There is no backend, account, analytics, or media upload endpoint.
 
@@ -70,7 +70,7 @@ python tests/uat.py
 node --check app.js
 ```
 
-The test uses installed Chrome with fake camera and microphone devices. It checks desktop and mobile layouts, camera entry and exit, tap fog, reset, help, fade, droplets, a simulated mouth-open landmark event, and manual use when the model CDN is blocked. A human device check is also useful because camera position, lighting, permissions, and room noise vary.
+The test uses installed Chrome with fake camera and microphone devices. It checks desktop and mobile layouts, camera entry and exit, tap fog, reset, help, fade, droplets, a simulated mouth-open landmark event, pinch-to-stroke alignment, and manual use when the model CDN is blocked. A human device check is also useful because camera position, lighting, permissions, and room noise vary.
 
 ## Deployment
 
