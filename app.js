@@ -13,7 +13,7 @@ const CFG = {
   // breath detection
   thrOn: 0.0012, thrSpan: 0.008, floorDown: 0.05, floorUp: 0.0008, keyIgnoreMs: 300, warmFrames: 45,
   // drawing
-  ease1: 0.45, tremor: 0.0006, releaseMs: 250, starEase: 0.55,
+  ease1: 0.45, penFollowMs: 28, handGraceMs: 160, releaseMs: 250, starEase: 0.55,
   pinchDown: 0.22, pinchUp: 0.38,
   // fist & palm wipe
   wipeMul: 1.6, palmWipeMul: 2.2, wipeAlpha: 0.36, maxStamps: 40, jump: 0.30,
@@ -73,8 +73,8 @@ const handsData = [
   { pts: null, t: 0, ratio: 9, pinch: false, fist: false, fistFrames: 0, palm: false, palmFrames: 0, indexExt: false, width: 0 }
 ];
 const pens = [
-  { down: false, last: null, sampleAt: 0 },
-  { down: false, last: null, sampleAt: 0 }
+  { down: false, last: null, target: null, ink: null, sampleAt: 0, frameAt: 0 },
+  { down: false, last: null, target: null, ink: null, sampleAt: 0, frameAt: 0 }
 ];
 const wipes = [
   { raw: null, last: null, active: false, r: 0 },
@@ -203,10 +203,12 @@ function onHands(res) {
     const item = assigned[i];
     const h = handsData[i];
     if (!item) {
-      h.pts = null;
-      h.fistFrames = 0;
-      h.palmFrames = 0;
-      h.pinch = false;
+      if (now - h.t > CFG.handGraceMs) {
+        h.pts = null;
+        h.fistFrames = 0;
+        h.palmFrames = 0;
+      }
+      if (now - h.t > CFG.releaseMs) h.pinch = false;
       continue;
     }
     const { p, lm } = item;
@@ -262,14 +264,16 @@ function onFace(res) {
 function kick(now) {
   if (busy || now < nextTrackAt || video.readyState < 2 || (!hands && !faces)) return;
   busy = true;
-  nextTrackAt = now + 100;
+  // Leave headroom for rendering when inference or canvas work slows the device.
+  nextTrackAt = now + (fps < 28 ? 105 : 70);
   const aspect = video.videoWidth / video.videoHeight;
   const trackHeight = Math.max(1, Math.round(320 / aspect));
   if (trackC.width !== 320 || trackC.height !== trackHeight) {
     trackC.width = 320; trackC.height = trackHeight;
   }
   trackCtx.drawImage(video, 0, 0, trackC.width, trackC.height);
-  const useFace = !!faces && (!hands || sent % 3 === 0);
+  const drawing = pens.some(p => p.down);
+  const useFace = !!faces && (!hands || sent % (drawing ? 5 : 3) === 0);
   sent++;
   (async () => {
     if (useFace) await faces.send({ image: trackC });
@@ -719,22 +723,38 @@ function updateHands(now) {
       if (pinching && !h.fist && !palm) {
         pen.down = true;
         pen.last = { x: tx, y: ty };
+        pen.target = { x: tx, y: ty };
+        pen.ink = { x: tx, y: ty };
         pen.sampleAt = h.t;
+        pen.frameAt = now;
         penDot(tx, ty);
       }
     } else {
       if (pinching) {
         if (h.t !== pen.sampleAt) {
           pen.sampleAt = h.t;
-          const moved = Math.hypot(tx - pen.last.x, ty - pen.last.y);
+          const moved = Math.hypot(tx - pen.target.x, ty - pen.target.y);
           if (moved > CFG.jump * W) {
             // A swapped or mistracked hand should start a new stroke, not draw a streak.
             penDot(tx, ty);
-          } else if (moved > CFG.tremor * W) {
-            penCurve(pen.last.x, pen.last.y, (pen.last.x + tx) / 2, (pen.last.y + ty) / 2, tx, ty);
+            pen.last = { x: tx, y: ty };
+            pen.ink = { x: tx, y: ty };
           }
-          pen.last = { x: tx, y: ty };
+          pen.target = { x: tx, y: ty };
         }
+        const elapsed = clamp(now - pen.frameAt, 0, 120);
+        pen.frameAt = now;
+        const follow = 1 - Math.exp(-elapsed / CFG.penFollowMs);
+        const distance = Math.hypot(pen.target.x - pen.last.x, pen.target.y - pen.last.y);
+        const next = distance < 1.5
+          ? { x: pen.target.x, y: pen.target.y }
+          : { x: pen.last.x + (pen.target.x - pen.last.x) * follow,
+              y: pen.last.y + (pen.target.y - pen.last.y) * follow };
+        if (Math.hypot(next.x - pen.ink.x, next.y - pen.ink.y) > 0.5) {
+          penCurve(pen.ink.x, pen.ink.y, (pen.ink.x + next.x) / 2, (pen.ink.y + next.y) / 2, next.x, next.y);
+          pen.ink = { x: next.x, y: next.y };
+        }
+        pen.last = next;
       } else {
         // Pinch release is already hysteretic; only briefly tolerate lost tracking.
         if (fresh) pen.down = false;

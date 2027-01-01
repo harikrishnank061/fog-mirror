@@ -75,17 +75,31 @@ def main():
                 p[4] = {x: x + 0.008, y: 0.42, z: 0};
                 return p;
             };
-            for (const x of [0.35, 0.45, 0.55]) {
+            const start = performance.now();
+            for (const [step, x] of [0.35, 0.45, 0.55].entries()) {
                 onHands({multiHandLandmarks: [makeHand(x)]});
-                updateHands(performance.now());
+                updateHands(start + step * 16);
             }
             const expected = mapPt(cover(), {x: 0.554, y: 0.42});
+            const mid = {...pens[0].last};
+            const frames = [mid.x];
+            for (let frame = 3; frame <= 13; frame++) {
+                updateHands(start + frame * 16);
+                frames.push(pens[0].last.x);
+            }
             const actual = pens[0].last;
             const cursor = stars[0];
             const pixel = inkC.getContext('2d').getImageData(Math.round(expected.x), Math.round(expected.y), 1, 1).data;
-            return {expected, actual, cursor, inkAlpha: pixel[3], drawing: pens[0].down};
+            onHands({multiHandLandmarks: []});
+            updateHands(start + 14 * 16);
+            return {expected, mid, actual, cursor, frames, inkAlpha: pixel[3], drawing: pens[0].down,
+                dropoutHeld: !!handsData[0].pts && pens[0].down};
         }''')
         assert hand['drawing'] and hand['inkAlpha'] > 0, f'pinch must draw at the contact point: {hand}'
+        assert hand['dropoutHeld'], f'one missed hand frame must not interrupt drawing: {hand}'
+        assert abs(hand['mid']['x'] - hand['expected']['x']) > 20, f'brush should animate between hand samples: {hand}'
+        steps = [abs(a - b) for a, b in zip(hand['frames'], hand['frames'][1:])]
+        assert sum(step > 1 for step in steps) >= 4 and max(steps) < 100, f'brush must move in smooth frame steps: {hand}'
         assert abs(hand['actual']['x'] - hand['expected']['x']) < 2 and abs(hand['actual']['y'] - hand['expected']['y']) < 2, hand
         assert abs(hand['cursor']['x'] - hand['actual']['x']) < 1 and abs(hand['cursor']['y'] - hand['actual']['y']) < 1, hand
         page.screenshot(path=str(Path(gettempdir()) / 'hk-mist-stage.png'))
